@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/sample_data.dart';
+import '../utils/formatters.dart';
 
 class AppHeading extends StatelessWidget {
   final String title;
@@ -229,6 +230,87 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+class ErrorRetryState extends StatelessWidget {
+  final String title;
+  final String message;
+  final VoidCallback onRetry;
+
+  const ErrorRetryState({
+    super.key,
+    this.title = 'Gagal memuat data',
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE8ECE5)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: const BoxDecoration(
+              color: AppColors.dangerBg,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.wifi_off_rounded,
+              size: 32,
+              color: AppColors.danger,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.muted,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: 150,
+            height: 44,
+            child: FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text(
+                'Coba lagi',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.green,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ItemPhotoWidget extends StatelessWidget {
   final String photo;
   final BoxFit fit;
@@ -399,9 +481,9 @@ class ItemCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    const Text(
-                      'Hari ini',
-                      style: TextStyle(
+                    Text(
+                      formatRelativeTime(item.createdAt),
+                      style: const TextStyle(
                         fontSize: 10,
                         color: AppColors.muted,
                       ),
@@ -458,14 +540,30 @@ class ItemRowCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.found ? 'DITEMUKAN' : 'HILANG',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: item.found ? AppColors.green : const Color(0xFFA5632B),
-                        letterSpacing: 0.5,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          item.found ? 'DITEMUKAN' : 'HILANG',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: item.found ? AppColors.green : const Color(0xFFA5632B),
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        if (!item.isActive) ...[
+                          const SizedBox(width: 8),
+                          AppBadge(
+                            text: formatItemStatusLabel(item.status).toUpperCase(),
+                            backgroundColor: item.status == 'dibatalkan'
+                                ? AppColors.dangerBg
+                                : AppColors.lime,
+                            textColor: item.status == 'dibatalkan'
+                                ? AppColors.danger
+                                : AppColors.green,
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -475,10 +573,12 @@ class ItemRowCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      item.location,
+                      '${item.location}  •  ${formatRelativeTime(item.createdAt)}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
@@ -500,7 +600,7 @@ class ItemRowCard extends StatelessWidget {
 Future<void> showAppNoticeDialog({
   required BuildContext context,
   required String message,
-  String title = 'Pratinjau findr',
+  String title = 'Informasi',
 }) {
   return showDialog<void>(
     context: context,

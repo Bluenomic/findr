@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../config/supabase_config.dart';
 import '../models/sample_data.dart';
 import '../services/supabase_service.dart';
+import '../utils/formatters.dart';
 import '../widgets/app_widgets.dart';
 import 'login_page.dart';
 import 'main_navigation_page.dart';
+import 'privacy_policy_page.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -67,13 +69,33 @@ class _RegisterPageState extends State<RegisterPage> {
 
     try {
       if (SupabaseConfig.isInitialized) {
-        await SupabaseService.signUp(
+        final res = await SupabaseService.signUp(
           email: _emailController.text.trim(),
           password: _passwordController.text,
           fullName: _nameController.text.trim(),
           phone: _phoneController.text.trim(),
         );
+
+        if (res.session == null) {
+          if (mounted) {
+            await showAppNoticeDialog(
+              context: context,
+              title: 'Konfirmasi Email',
+              message:
+                  'Tautan verifikasi telah dikirim ke email ${_emailController.text.trim()}. Silakan buka emailmu untuk mengaktifkan akun sebelum masuk.',
+            );
+            if (mounted) {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) => const LoginPage(),
+                ),
+              );
+            }
+          }
+          return;
+        }
       }
+
       isSignedInNotifier.value = true;
       if (mounted) {
         await showAppNoticeDialog(
@@ -96,7 +118,8 @@ class _RegisterPageState extends State<RegisterPage> {
       if (mounted) {
         await showAppNoticeDialog(
           context: context,
-          message: 'Pendaftaran gagal: $e',
+          title: 'Pendaftaran gagal',
+          message: formatErrorMessage(e),
         );
       }
     } finally {
@@ -189,8 +212,15 @@ class _RegisterPageState extends State<RegisterPage> {
                         ),
                       ),
                       obscureText: !_passwordVisible,
-                      validator: (val) =>
-                          val == null || val.isEmpty ? 'Kata sandi wajib diisi' : null,
+                      validator: (val) {
+                        if (val == null || val.isEmpty) {
+                          return 'Kata sandi wajib diisi';
+                        }
+                        if (val.length < 6) {
+                          return 'Kata sandi minimal 6 karakter';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 14),
 
@@ -224,7 +254,49 @@ class _RegisterPageState extends State<RegisterPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 18),
+
+                    Center(
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Dengan mendaftar, kamu menyetujui ',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const PrivacyPolicyPage(),
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Kebijakan Privasi & Pedoman Komunitas',
+                              style: TextStyle(
+                                color: AppColors.green,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                          const Text(
+                            ' Findr.',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
 
                     AppPrimaryButton(
                       label: _isLoading ? 'Mendaftarkan…' : 'Daftar akun',

@@ -19,18 +19,22 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   late int _currentIndex;
+  final GlobalKey<HomePageState> _homeKey = GlobalKey<HomePageState>();
+  final GlobalKey<ReportsPageState> _reportsKey = GlobalKey<ReportsPageState>();
+  final GlobalKey<ClaimsPageState> _claimsKey = GlobalKey<ClaimsPageState>();
 
-  final List<Widget> _pages = const [
-    HomePage(),
-    ReportsPage(),
-    ClaimsPage(),
-    AccountPage(),
-  ];
+  late final List<Widget> _pages;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _pages = [
+      HomePage(key: _homeKey),
+      ReportsPage(key: _reportsKey),
+      ClaimsPage(key: _claimsKey),
+      const AccountPage(),
+    ];
   }
 
   @override
@@ -38,6 +42,21 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialIndex != widget.initialIndex) {
       _currentIndex = widget.initialIndex;
+    }
+  }
+
+  void _onTabSelected(int index) {
+    setState(() {
+      _currentIndex = index;
+    });
+
+    // Otomatis refresh data saat tab diklik
+    if (index == 0) {
+      _homeKey.currentState?.fetchItems();
+    } else if (index == 1) {
+      _reportsKey.currentState?.loadReports();
+    } else if (index == 2) {
+      _claimsKey.currentState?.loadClaims();
     }
   }
 
@@ -84,11 +103,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             backgroundColor: Colors.white,
             elevation: 0,
             selectedIndex: _currentIndex,
-            onDestinationSelected: (index) {
-              setState(() {
-                _currentIndex = index;
-              });
-            },
+            onDestinationSelected: _onTabSelected,
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),

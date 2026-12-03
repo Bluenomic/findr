@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kebijakan Privasi — Findr</title>
+  <style>
+    :root {
+      --green: #176B46;
+      --ink: #173D30;
+      --muted: #5F6F67;
+      --cream: #F5F7F2;
+      --lime: #E1F3B5;
+      --border: #E2E7DE;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--cream);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+    header {
+      background: var(--lime);
+      border-radius: 20px;
+      padding: 28px 26px;
+      margin-bottom: 24px;
+    }
+    .brand {
+      font-size: 28px;
+      font-weight: 900;
+      color: var(--green);
+      letter-spacing: -0.5px;
+      margin: 0 0 6px;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 0 0 6px;
+      color: var(--ink);
+    }
+    .meta {
+      font-size: 13px;
+      color: var(--green);
+      font-weight: 600;
+      margin: 0;
+    }
+    section {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0 0 10px;
+      color: var(--ink);
+    }
+    p, li {
+      font-size: 14.5px;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    ul {
+      padding-left: 20px;
+      margin: 6px 0 8px;
+    }
+    a {
+      color: var(--green);
+      font-weight: 600;
+    }
+    footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 28px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="brand">findr</div>
+      <h1>Kebijakan Privasi &amp; Pedoman Komunitas</h1>
+      <p class="meta">Berlaku efektif: Desember 2026 · Package ID: com.imamdm.findr</p>
+    </header>
+
+    <section>
+      <h2>1. Tentang Findr</h2>
+      <p>
+        <strong>Findr</strong> adalah aplikasi komunitas untuk melaporkan dan menemukan barang hilang atau ditemukan.
+        Kebijakan Privasi ini menjelaskan data apa saja yang dikumpulkan, bagaimana data digunakan, serta hak pengguna
+        terkait privasi dan penghapusan data.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Data yang Kami Kumpulkan</h2>
+      <ul>
+        <li><strong>Informasi Akun:</strong> Nama lengkap, alamat email, dan nomor telepon/WhatsApp (opsional untuk koordinasi serah-terima barang).</li>
+        <li><strong>Konten Buatan Pengguna (UGC):</strong> Judul laporan, kategori barang, kabupaten/kota, teks lokasi, deskripsi, serta foto barang yang diunggah secara sukarela oleh pengguna.</li>
+        <li><strong>Data Klaim &amp; Moderasi:</strong> Teks bukti kepemilikan barang yang dikirim ke pelapor, laporan penyalahgunaan konten, dan daftar akun yang diblokir oleh pengguna.</li>
+      </ul>
+      <p>
+        Findr <strong>tidak</strong> mengumpulkan lokasi GPS latar belakang, daftar kontak perangkat, ataupun data finansial.
+        Akses kamera dan pemilih foto sistem (<em>Android Photo Picker</em>) hanya digunakan ketika pengguna memilih foto untuk laporan barang.
+      </p>
+    </section>
+
+    <section>
+      <h2>3. Penggunaan &amp; Keamanan Data</h2>
+      <p>
+        Data digunakan semata-mata untuk mengoperasikan fitur autentikasi, menampilkan laporan barang hilang/ditemukan,
+        memproses klaim kepemilikan, serta menjaga keamanan komunitas. Kami tidak menjual atau menyewakan data pribadi
+        kepada pihak ketiga.
+      </p>
+      <p>
+        Seluruh autentikasi, basis data, dan penyimpanan foto barang dikelola melalui infrastruktur cloud
+        <strong>Supabase</strong> dengan enkripsi transmisi HTTPS/TLS serta kebijakan akses berbasis baris (<em>Row Level Security</em>).
+      </p>
+    </section>
+
+    <section>
+      <h2>4. Pedoman Konten Pengguna (User-Generated Content)</h2>
+      <p>Pengguna dilarang mengunggah foto atau teks yang mengandung:</p>
+      <ul>
+        <li>Konten tidak pantas, kekerasan, pornografi, ujaran kebencian, atau SARA.</li>
+        <li>Spam, penipuan, atau laporan barang fiktif.</li>
+        <li>Data pribadi sensitif terbuka (seperti nomor NIK KTP, SIM, paspor, atau nomor kartu bank — harap samarkan data sensitif sebelum mengunggah foto).</li>
+      </ul>
+      <p>
+        Pengguna dapat melaporkan postingan bermasalah atau memblokir pengguna lain langsung dari menu titik tiga (<strong>⋮</strong>)
+        pada halaman Detail Barang. Postingan yang dilaporkan atau berasal dari pengguna yang diblokir akan langsung disembunyikan dari Beranda.
+      </p>
+    </section>
+
+    <section>
+      <h2>5. Penghapusan Akun &amp; Data</h2>
+      <p>
+        Pengguna dapat menghapus akun dan seluruh data terkait secara permanen langsung di dalam aplikasi melalui
+        <strong>Tab Akun → Hapus akun</strong>, atau mengikuti panduan di halaman
+        <a href="account-deletion.html">Penghapusan Akun Findr</a>.
+      </p>
+    </section>
+
+    <section>
+      <h2>6. Privasi Anak</h2>
+      <p>
+        Findr ditujukan bagi pengguna umum yang mampu bertanggung jawab atas koordinasi pengembalian barang dan tidak
+        secara khusus ditujukan untuk anak di bawah usia 13 tahun. Jika terdapat data anak yang dikumpulkan tanpa izin
+        orang tua/wali, silakan hubungi kami agar segera dihapus.
+      </p>
+    </section>
+
+    <section>
+      <h2>7. Kontak Pengembang (Developer Contact)</h2>
+      <p>
+        Jika Anda memiliki pertanyaan terkait Kebijakan Privasi, pelaporan konten, atau permintaan penghapusan data,
+        silakan hubungi:
+      </p>
+      <p>
+        <strong>Pengembang:</strong> Imam Dzulvan Muffid (Informatika ITK)<br />
+        <strong>Email:</strong> <a href="mailto:muffid515@gmail.com">muffid515@gmail.com</a>
+      </p>
+    </section>
+
+    <footer>
+      &copy; 2026 Findr · <a href="account-deletion.html">Penghapusan Akun</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,80 +1,155 @@
 import 'package:flutter/material.dart';
 import '../config/supabase_config.dart';
+import '../data/app_categories.dart';
+import '../data/indonesia_cities.dart';
 import '../models/sample_data.dart';
 import '../services/supabase_service.dart';
+import '../utils/formatters.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/city_picker_sheet.dart';
+import '../widgets/filter_bottom_sheet.dart';
 import 'detail_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<HomePage> createState() => HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  String _selectedCity = 'Balikpapan';
+class HomePageState extends State<HomePage> {
+  HomeFilterState _filterState = const HomeFilterState(city: allCitiesLabel);
   String _searchQuery = '';
-  String _filter = 'Semua';
   final TextEditingController _searchController = TextEditingController();
   List<Item> _remoteItems = [];
+  Set<String> _blockedUserIds = {};
+  Set<String> _reportedItemIds = {};
   bool _isLoading = false;
-
-  static const List<String> _cities = [
-    'Balikpapan',
-    'Samarinda',
-    'Jakarta',
-    'Surabaya',
-  ];
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _fetchItems();
+    isSignedInNotifier.addListener(_onAuthChanged);
+    fetchItems();
   }
 
-  Future<void> _fetchItems() async {
+  void _onAuthChanged() {
+    fetchItems();
+  }
+
+  Future<void> fetchItems() async {
     if (!SupabaseConfig.isInitialized) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
-      final data = await SupabaseService.fetchItems();
-      setState(() {
-        _remoteItems = data.map((m) => Item.fromMap(m)).toList();
-      });
+      final results = await Future.wait([
+        SupabaseService.fetchItems(),
+        SupabaseService.fetchBlockedUserIds(),
+        SupabaseService.fetchReportedItemIds(),
+      ]);
+      final data = results[0] as List<Map<String, dynamic>>;
+      final blockedIds = results[1] as Set<String>;
+      final reportedIds = results[2] as Set<String>;
+
+      if (mounted) {
+        setState(() {
+          _remoteItems = data.map((m) => Item.fromMap(m)).toList();
+          _blockedUserIds = blockedIds;
+          _reportedItemIds = reportedIds;
+        });
+      }
     } catch (e) {
       debugPrint('Error fetching items: $e');
+      if (mounted) {
+        setState(() {
+          _errorMessage = formatErrorMessage(e);
+        });
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
+  Future<void> _openCityPicker() async {
+    final picked = await showCityPickerSheet(
+      context: context,
+      selectedCity: _filterState.city,
+      includeAllOption: true,
+      title: 'Pilih Lokasi',
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _filterState = _filterState.copyWith(city: picked);
+      });
+    }
+  }
+
+  Future<void> _openFilterSheet() async {
+    final result = await showFilterBottomSheet(
+      context: context,
+      initialFilter: _filterState,
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _filterState = result;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    isSignedInNotifier.removeListener(_onAuthChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final allAvailable = _remoteItems.isNotEmpty ? _remoteItems : sampleItems;
-    final filteredItems = allAvailable.where((item) {
-      final matchCity = item.city.toLowerCase() == _selectedCity.toLowerCase();
-      final matchFilter = _filter == 'Semua' ||
-          (_filter == 'Ditemukan' && item.found) ||
-          (_filter == 'Hilang' && !item.found);
+    final filteredItems = _remoteItems.where((item) {
+      if (item.id != null && _reportedItemIds.contains(item.id)) {
+        return false;
+      }
+      if (item.reporterId != null && _blockedUserIds.contains(item.reporterId)) {
+        return false;
+      }
+      final matchCity = matchesCityFilter(item.city, _filterState.city);
+      final matchType = _filterState.type == 'Semua' ||
+          (_filterState.type == 'Ditemukan' && item.found) ||
+          (_filterState.type == 'Hilang' && !item.found);
+      final matchCategory = _filterState.categories.isEmpty ||
+          _filterState.categories.contains(normalizeCategory(item.category));
       final query = _searchQuery.trim().toLowerCase();
       final matchQuery = query.isEmpty ||
-          '${item.title} ${item.description} ${item.location}'
+          '${item.title} ${item.description} ${item.location} ${item.city} ${item.category}'
               .toLowerCase()
               .contains(query);
-      return matchCity && matchFilter && matchQuery;
+      return matchCity && matchType && matchCategory && matchQuery;
     }).toList();
+
+    filteredItems.sort((a, b) {
+      final timeA = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final timeB = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return _filterState.newestFirst
+          ? timeB.compareTo(timeA)
+          : timeA.compareTo(timeB);
+    });
+
+    final activeCount = _filterState.activeFilterCount;
+    final sectionTitle = _filterState.city == allCitiesLabel
+        ? 'Temukan barang'
+        : 'Temukan di ${_filterState.city}';
+    final sectionSubtitle = _filterState.city == allCitiesLabel
+        ? 'Barang hilang dan ditemukan dari berbagai kota'
+        : 'Barang hilang dan ditemukan di ${_filterState.city}';
 
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _fetchItems,
+          onRefresh: fetchItems,
           color: AppColors.green,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -82,12 +157,12 @@ class _HomePageState extends State<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Header Top Bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(22, 16, 22, 8),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'findr',
                           style: TextStyle(
@@ -95,25 +170,6 @@ class _HomePageState extends State<HomePage> {
                             fontWeight: FontWeight.w900,
                             color: AppColors.green,
                             letterSpacing: -0.5,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.badgeBg,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Text(
-                          'RUANG TEMU',
-                          style: TextStyle(
-                            color: AppColors.green,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
                           ),
                         ),
                       ),
@@ -127,55 +183,24 @@ class _HomePageState extends State<HomePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // City Dropdown
-                      PopupMenuButton<String>(
-                        initialValue: _selectedCity,
-                        onSelected: (String city) {
-                          setState(() {
-                            _selectedCity = city;
-                          });
-                        },
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        itemBuilder: (BuildContext context) {
-                          return _cities.map((String city) {
-                            final isSelected = city == _selectedCity;
-                            return PopupMenuItem<String>(
-                              value: city,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    city,
-                                    style: TextStyle(
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.normal,
-                                      color: isSelected
-                                          ? AppColors.green
-                                          : AppColors.ink,
-                                    ),
-                                  ),
-                                  if (isSelected)
-                                    const Icon(
-                                      Icons.check_rounded,
-                                      color: AppColors.green,
-                                      size: 18,
-                                    ),
-                                ],
-                              ),
-                            );
-                          }).toList();
-                        },
+                      // Lokasi Picker Button
+                      InkWell(
+                        onTap: _openCityPicker,
+                        borderRadius: BorderRadius.circular(10),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              const Icon(
+                                Icons.location_on_outlined,
+                                color: AppColors.green,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  'Lokasi: $_selectedCity',
+                                  'Lokasi: ${_filterState.city}',
                                   style: const TextStyle(
                                     color: AppColors.green,
                                     fontWeight: FontWeight.w700,
@@ -184,7 +209,7 @@ class _HomePageState extends State<HomePage> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 2),
                               const Icon(
                                 Icons.arrow_drop_down_rounded,
                                 color: AppColors.green,
@@ -195,67 +220,134 @@ class _HomePageState extends State<HomePage> {
                       ),
                       const SizedBox(height: 6),
 
-                      // Search Field
-                      TextField(
-                        controller: _searchController,
-                        onChanged: (val) {
-                          setState(() {
-                            _searchQuery = val;
-                          });
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Cari barang atau lokasi…',
-                          hintStyle: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 15,
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            color: AppColors.muted,
-                            size: 24,
-                          ),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear_rounded, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _searchQuery = '';
-                                    });
-                                  },
-                                )
-                              : null,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          filled: true,
-                          fillColor: Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: const BorderSide(color: Color(0xFFE2E7DE)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: const BorderSide(color: Color(0xFFE2E7DE)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(18),
-                            borderSide: const BorderSide(
-                              color: AppColors.green,
-                              width: 1.5,
+                      // Search Field + Filter Button (ala Online Shop)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              onChanged: (val) {
+                                setState(() {
+                                  _searchQuery = val;
+                                });
+                              },
+                              decoration: InputDecoration(
+                                hintText: 'Cari barang, kategori, lokasi…',
+                                hintStyle: const TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 14,
+                                ),
+                                prefixIcon: const Icon(
+                                  Icons.search_rounded,
+                                  color: AppColors.muted,
+                                  size: 22,
+                                ),
+                                suffixIcon: _searchQuery.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(
+                                          Icons.clear_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() {
+                                            _searchQuery = '';
+                                          });
+                                        },
+                                      )
+                                    : null,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 14,
+                                ),
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E7DE),
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFE2E7DE),
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(
+                                    color: AppColors.green,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Material(
+                            color: activeCount > 0 ? AppColors.green : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: _openFilterSheet,
+                              child: Container(
+                                height: 50,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: activeCount > 0
+                                        ? AppColors.green
+                                        : const Color(0xFFE2E7DE),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.tune_rounded,
+                                      size: 20,
+                                      color: activeCount > 0
+                                          ? Colors.white
+                                          : AppColors.ink,
+                                    ),
+                                    if (activeCount > 0) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.lime,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          '$activeCount',
+                                          style: const TextStyle(
+                                            color: AppColors.green,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 10),
 
-                      // Filter Chips (Semua, Hilang, Ditemukan)
+                      // Quick Filter Chips (Semua, Hilang, Ditemukan)
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: ['Semua', 'Hilang', 'Ditemukan'].map((label) {
-                            final isSelected = _filter == label;
+                            final isSelected = _filterState.type == label;
                             return Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: FilterChip(
@@ -279,9 +371,10 @@ class _HomePageState extends State<HomePage> {
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                onSelected: (val) {
+                                onSelected: (_) {
                                   setState(() {
-                                    _filter = label;
+                                    _filterState =
+                                        _filterState.copyWith(type: label);
                                   });
                                 },
                               ),
@@ -289,6 +382,69 @@ class _HomePageState extends State<HomePage> {
                           }).toList(),
                         ),
                       ),
+
+                      // Active Category / Sort Chips
+                      if (_filterState.categories.isNotEmpty ||
+                          !_filterState.newestFirst) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ..._filterState.categories.map(
+                              (cat) => InputChip(
+                                label: Text(
+                                  cat,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.green,
+                                  ),
+                                ),
+                                backgroundColor: AppColors.lime,
+                                deleteIconColor: AppColors.green,
+                                side: BorderSide.none,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                onDeleted: () {
+                                  final next = Set<String>.from(
+                                    _filterState.categories,
+                                  )..remove(cat);
+                                  setState(() {
+                                    _filterState =
+                                        _filterState.copyWith(categories: next);
+                                  });
+                                },
+                              ),
+                            ),
+                            if (!_filterState.newestFirst)
+                              InputChip(
+                                label: const Text(
+                                  'Urut: Terlama',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.green,
+                                  ),
+                                ),
+                                backgroundColor: AppColors.lime,
+                                deleteIconColor: AppColors.green,
+                                side: BorderSide.none,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                onDeleted: () {
+                                  setState(() {
+                                    _filterState = _filterState.copyWith(
+                                      newestFirst: true,
+                                    );
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -304,7 +460,7 @@ class _HomePageState extends State<HomePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Temukan di $_selectedCity',
+                        sectionTitle,
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
@@ -312,9 +468,9 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                       const SizedBox(height: 3),
-                      const Text(
-                        'Barang hilang dan ditemukan di kotamu',
-                        style: TextStyle(
+                      Text(
+                        sectionSubtitle,
+                        style: const TextStyle(
                           fontSize: 13,
                           color: AppColors.muted,
                         ),
@@ -334,38 +490,67 @@ class _HomePageState extends State<HomePage> {
                             child: CircularProgressIndicator(color: AppColors.green),
                           ),
                         )
-                      : filteredItems.isEmpty
-                          ? AppPanel(
-                              child: Column(
-                                children: [
-                                  const Icon(
-                                    Icons.search_off_rounded,
-                                    size: 40,
-                                    color: AppColors.green,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    'Belum ada yang cocok',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'Belum ada barang yang cocok di $_selectedCity. Coba kata kunci, filter, atau kota lain.',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: AppColors.muted,
-                                      fontSize: 13,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                      : _errorMessage != null
+                          ? ErrorRetryState(
+                              message: _errorMessage!,
+                              onRetry: fetchItems,
                             )
-                          : _buildFeedRows(context, filteredItems),
+                          : filteredItems.isEmpty
+                              ? AppPanel(
+                                  child: Column(
+                                    children: [
+                                      const Icon(
+                                        Icons.search_off_rounded,
+                                        size: 40,
+                                        color: AppColors.green,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      const Text(
+                                        'Belum ada yang cocok',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _filterState.city == allCitiesLabel
+                                            ? 'Belum ada barang yang cocok dengan pencarian atau filter saat ini.'
+                                            : 'Belum ada barang yang cocok di ${_filterState.city}. Coba ubah kata kunci, filter, atau pilih Semua Kota.',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: AppColors.muted,
+                                          fontSize: 13,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                      if (activeCount > 0 ||
+                                          _searchQuery.isNotEmpty) ...[
+                                        const SizedBox(height: 14),
+                                        TextButton(
+                                          onPressed: () {
+                                            _searchController.clear();
+                                            setState(() {
+                                              _searchQuery = '';
+                                              _filterState = const HomeFilterState(
+                                                city: allCitiesLabel,
+                                              );
+                                            });
+                                          },
+                                          child: const Text(
+                                            'Reset semua filter',
+                                            style: TextStyle(
+                                              color: AppColors.green,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                )
+                              : _buildFeedRows(context, filteredItems),
                 ),
                 const SizedBox(height: 32),
               ],
@@ -377,11 +562,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildFeedRows(BuildContext context, List<Item> items) {
+    final currentUserId = SupabaseService.currentUser?.id;
     final List<Widget> rowWidgets = [];
     for (int i = 0; i < items.length; i += 2) {
       final firstItem = items[i];
       final hasSecond = i + 1 < items.length;
       final secondItem = hasSecond ? items[i + 1] : null;
+
+      final isFirstOwn =
+          currentUserId != null && firstItem.reporterId == currentUserId;
+      final isSecondOwn = secondItem != null &&
+          currentUserId != null &&
+          secondItem.reporterId == currentUserId;
 
       rowWidgets.add(
         Padding(
@@ -393,15 +585,17 @@ class _HomePageState extends State<HomePage> {
                 child: ItemFeedCard(
                   item: firstItem,
                   onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => DetailPage(
-                          item: firstItem,
-                          isOwn: false,
-                          origin: 'home',
-                        ),
-                      ),
-                    );
+                    Navigator.of(context)
+                        .push(
+                          MaterialPageRoute(
+                            builder: (_) => DetailPage(
+                              item: firstItem,
+                              isOwn: isFirstOwn,
+                              origin: 'home',
+                            ),
+                          ),
+                        )
+                        .then((_) => fetchItems());
                   },
                 ),
               ),
@@ -411,15 +605,17 @@ class _HomePageState extends State<HomePage> {
                     ? ItemFeedCard(
                         item: secondItem,
                         onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => DetailPage(
-                                item: secondItem,
-                                isOwn: false,
-                                origin: 'home',
-                              ),
-                            ),
-                          );
+                          Navigator.of(context)
+                              .push(
+                                MaterialPageRoute(
+                                  builder: (_) => DetailPage(
+                                    item: secondItem,
+                                    isOwn: isSecondOwn,
+                                    origin: 'home',
+                                  ),
+                                ),
+                              )
+                              .then((_) => fetchItems());
                         },
                       )
                     : const SizedBox(),

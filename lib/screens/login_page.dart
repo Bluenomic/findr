@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../config/supabase_config.dart';
 import '../models/sample_data.dart';
 import '../services/supabase_service.dart';
+import '../utils/formatters.dart';
+import '../widgets/app_widgets.dart';
 import 'main_navigation_page.dart';
 import 'register_page.dart';
 
@@ -62,6 +64,150 @@ class _LoginPageState extends State<LoginPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _openForgotPasswordSheet() async {
+    final formKey = GlobalKey<FormState>();
+    final emailCtrl = TextEditingController(text: _emailController.text.trim());
+    bool isSending = false;
+
+    final sentEmail = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                16,
+                22,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SafeArea(
+                top: false,
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD6DDD2),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Lupa kata sandi?',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Masukkan alamat email akun Findr-mu. Kami akan mengirimkan tautan untuk mengatur ulang kata sandi.',
+                        style: TextStyle(fontSize: 13, color: AppColors.muted),
+                      ),
+                      const SizedBox(height: 18),
+                      TextFormField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: 'Email',
+                          hintText: 'nama@email.com',
+                          filled: true,
+                          fillColor: AppColors.cream,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFD6DDD2)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFD6DDD2)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(
+                              color: AppColors.green,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        validator: (value) {
+                          final email = value?.trim() ?? '';
+                          if (email.isEmpty) return 'Email wajib diisi.';
+                          if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                              .hasMatch(email)) {
+                            return 'Masukkan alamat email yang valid.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      AppPrimaryButton(
+                        label: isSending ? 'Mengirim…' : 'Kirim tautan reset',
+                        onPressed: isSending
+                            ? () {}
+                            : () async {
+                                if (!formKey.currentState!.validate()) return;
+                                setModalState(() => isSending = true);
+                                try {
+                                  final targetEmail = emailCtrl.text.trim();
+                                  if (SupabaseConfig.isInitialized) {
+                                    await SupabaseService.resetPassword(targetEmail);
+                                  }
+                                  if (ctx.mounted) {
+                                    Navigator.of(ctx).pop(targetEmail);
+                                  }
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Gagal mengirim tautan: ${formatErrorMessage(e)}',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setModalState(() => isSending = false);
+                                  }
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    emailCtrl.dispose();
+
+    if (sentEmail != null && mounted) {
+      await showAppNoticeDialog(
+        context: context,
+        title: 'Tautan Terkirim',
+        message:
+            'Tautan atur ulang kata sandi telah dikirim ke $sentEmail. Periksa kotak masuk atau folder spam, lalu buka tautannya dari HP ini untuk membuat kata sandi baru.',
+      );
+    }
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -89,7 +235,7 @@ class _LoginPageState extends State<LoginPage> {
         }
       }
     } catch (e) {
-      _showMessage('Gagal masuk: $e');
+      _showMessage('Gagal masuk: ${formatErrorMessage(e)}');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -201,7 +347,27 @@ class _LoginPageState extends State<LoginPage> {
                                 ? 'Kata sandi wajib diisi.'
                                 : null,
                           ),
-                          const SizedBox(height: 17),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _openForgotPasswordSheet,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 8,
+                                ),
+                              ),
+                              child: const Text(
+                                'Lupa kata sandi?',
+                                style: TextStyle(
+                                  color: _buttonGreen,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           SizedBox(
                             height: 53,
                             child: FilledButton(

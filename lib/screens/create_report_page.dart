@@ -2,9 +2,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/supabase_config.dart';
+import '../data/app_categories.dart';
+import '../data/indonesia_cities.dart';
 import '../models/sample_data.dart';
 import '../services/supabase_service.dart';
+import '../utils/formatters.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/city_picker_sheet.dart';
 
 class CreateReportPage extends StatefulWidget {
   const CreateReportPage({super.key});
@@ -15,19 +19,18 @@ class CreateReportPage extends StatefulWidget {
 
 class _CreateReportPageState extends State<CreateReportPage> {
   String _type = 'Hilang'; // 'Hilang' or 'Ditemukan'
-  String _category = 'Dompet'; // 'Dompet', 'Elektronik', 'Kunci', 'Lainnya'
+  String _category = appCategories.first.name;
+  String _selectedCity = defaultReportCity;
   File? _selectedImage;
   bool _isSubmitting = false;
 
   final _titleController = TextEditingController();
-  final _cityController = TextEditingController(text: 'Balikpapan');
   final _locationController = TextEditingController();
   final _descriptionController = TextEditingController();
 
   @override
   void dispose() {
     _titleController.dispose();
-    _cityController.dispose();
     _locationController.dispose();
     _descriptionController.dispose();
     super.dispose();
@@ -56,6 +59,18 @@ class _CreateReportPageState extends State<CreateReportPage> {
         borderSide: const BorderSide(color: AppColors.green, width: 2),
       ),
     );
+  }
+
+  Future<void> _pickCity() async {
+    final picked = await showCityPickerSheet(
+      context: context,
+      selectedCity: _selectedCity,
+      includeAllOption: false,
+      title: 'Pilih Kabupaten / Kota',
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedCity = picked);
+    }
   }
 
   Future<void> _pickImage() async {
@@ -95,7 +110,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memilih gambar: $e')),
+          SnackBar(content: Text('Gagal memilih gambar: ${formatErrorMessage(e)}')),
         );
       }
     }
@@ -103,13 +118,34 @@ class _CreateReportPageState extends State<CreateReportPage> {
 
   Future<void> _submit() async {
     final title = _titleController.text.trim();
-    final city = _cityController.text.trim();
     final location = _locationController.text.trim();
     final description = _descriptionController.text.trim();
 
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nama barang wajib diisi')),
+        const SnackBar(content: Text('Nama barang wajib diisi.')),
+      );
+      return;
+    }
+
+    if (location.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lokasi detail barang wajib diisi.')),
+      );
+      return;
+    }
+
+    if (description.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Deskripsi barang wajib diisi.')),
+      );
+      return;
+    }
+
+    if (!SupabaseService.isAuthenticated) {
+      showAppNoticeDialog(
+        context: context,
+        message: 'Kamu harus masuk terlebih dahulu untuk membuat laporan.',
       );
       return;
     }
@@ -119,45 +155,37 @@ class _CreateReportPageState extends State<CreateReportPage> {
     try {
       String? photoUrl;
       if (_selectedImage != null && SupabaseConfig.isInitialized) {
-        photoUrl = await SupabaseService.uploadPhoto(_selectedImage!);
+        try {
+          photoUrl = await SupabaseService.uploadPhoto(_selectedImage!);
+        } catch (e) {
+          throw Exception('Gagal mengunggah foto barang: ${formatErrorMessage(e)}');
+        }
       }
 
       if (SupabaseConfig.isInitialized) {
         await SupabaseService.createItem(
           title: title,
           category: _category,
-          city: city.isNotEmpty ? city : 'Balikpapan',
-          location: location.isNotEmpty ? location : '-',
+          city: _selectedCity,
+          location: location,
           description: description,
           isFound: _type == 'Ditemukan',
           photoUrl: photoUrl,
         );
       }
 
-      sampleItems.insert(
-        0,
-        Item(
-          title: title,
-          category: _category,
-          city: city.isNotEmpty ? city : 'Balikpapan',
-          location: location.isNotEmpty ? location : '-',
-          description: description,
-          found: _type == 'Ditemukan',
-          photo: photoUrl ?? (_selectedImage?.path ?? ''),
-        ),
-      );
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Laporan berhasil dikirim!')),
         );
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
         showAppNoticeDialog(
           context: context,
-          message: 'Gagal mengirim laporan: $e',
+          title: 'Gagal mengirim laporan',
+          message: formatErrorMessage(e),
         );
       }
     } finally {
@@ -224,7 +252,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        onSelected: (val) {
+                        onSelected: (_) {
                           setState(() {
                             _type = type;
                           });
@@ -315,7 +343,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
               ),
               const SizedBox(height: 16),
 
-              // Category Section
+              // Category Section (9 Kategori Lost & Found)
               const Text(
                 'Kategori',
                 style: TextStyle(
@@ -328,28 +356,33 @@ class _CreateReportPageState extends State<CreateReportPage> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: ['Dompet', 'Elektronik', 'Kunci', 'Lainnya'].map((cat) {
-                  final isSelected = _category == cat;
+                children: appCategories.map((cat) {
+                  final isSelected = _category == cat.name;
                   return FilterChip(
                     selected: isSelected,
-                    label: Text(cat),
+                    avatar: Icon(
+                      cat.icon,
+                      size: 16,
+                      color: isSelected ? Colors.white : AppColors.green,
+                    ),
+                    label: Text(cat.name),
                     labelStyle: TextStyle(
                       color: isSelected ? Colors.white : AppColors.ink,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                      fontSize: 13,
+                      fontSize: 12.5,
                     ),
                     selectedColor: AppColors.green,
                     backgroundColor: Colors.white,
-                    checkmarkColor: Colors.white,
+                    showCheckmark: false,
                     side: BorderSide(
                       color: isSelected ? AppColors.green : const Color(0xFFD6DDD2),
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    onSelected: (val) {
+                    onSelected: (_) {
                       setState(() {
-                        _category = cat;
+                        _category = cat.name;
                       });
                     },
                   );
@@ -357,10 +390,51 @@ class _CreateReportPageState extends State<CreateReportPage> {
               ),
               const SizedBox(height: 16),
 
-              // City Field
-              TextField(
-                controller: _cityController,
-                decoration: _inputDecoration('Kota', 'Contoh: Balikpapan'),
+              // Strict Searchable City Picker (tanpa teks bebas)
+              const Text(
+                'Kabupaten / Kota',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: _pickCity,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFD6DDD2)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.location_on_outlined,
+                        color: AppColors.green,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _selectedCity,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: AppColors.muted,
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
 
@@ -369,7 +443,7 @@ class _CreateReportPageState extends State<CreateReportPage> {
                 controller: _locationController,
                 decoration: _inputDecoration(
                   _type == 'Hilang' ? 'Lokasi terakhir terlihat' : 'Lokasi ditemukan',
-                  'Contoh: Jalan Jenderal Sudirman',
+                  'Contoh: Jalan Jenderal Sudirman / Lobby Kampus',
                 ),
               ),
               const SizedBox(height: 16),

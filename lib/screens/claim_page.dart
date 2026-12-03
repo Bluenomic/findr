@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../config/supabase_config.dart';
 import '../models/sample_data.dart';
+import '../services/supabase_service.dart';
+import '../utils/formatters.dart';
 import '../widgets/app_widgets.dart';
 
 class ClaimPage extends StatefulWidget {
@@ -16,6 +19,7 @@ class ClaimPage extends StatefulWidget {
 
 class _ClaimPageState extends State<ClaimPage> {
   final _proofController = TextEditingController();
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -121,17 +125,60 @@ class _ClaimPageState extends State<ClaimPage> {
 
               // Submit Button
               AppPrimaryButton(
-                label: 'Kirim klaim',
-                onPressed: () async {
-                  await showAppNoticeDialog(
-                    context: context,
-                    message:
-                        'Tampilan klaim selesai dicoba. Klaim belum dikirim atau disimpan.',
-                  );
-                  if (context.mounted) {
-                    Navigator.of(context).pop();
-                  }
-                },
+                label: _isSubmitting ? 'Mengirim klaim…' : 'Kirim klaim',
+                onPressed: _isSubmitting
+                    ? () {}
+                    : () async {
+                        final evidence = _proofController.text.trim();
+                        if (evidence.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Tuliskan bukti kepemilikan terlebih dahulu'),
+                            ),
+                          );
+                          return;
+                        }
+
+                        if (!SupabaseService.isAuthenticated) {
+                          await showAppNoticeDialog(
+                            context: context,
+                            message:
+                                'Kamu harus masuk terlebih dahulu untuk mengajukan klaim.',
+                          );
+                          return;
+                        }
+
+                        setState(() => _isSubmitting = true);
+                        try {
+                          final itemId = widget.item.id;
+                          if (itemId != null &&
+                              itemId.isNotEmpty &&
+                              SupabaseConfig.isInitialized) {
+                            await SupabaseService.submitClaim(
+                              itemId: itemId,
+                              evidence: evidence,
+                            );
+                          }
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Klaim berhasil dikirim ke pelapor!'),
+                            ),
+                          );
+                          Navigator.of(context).pop(true);
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          showAppNoticeDialog(
+                            context: context,
+                            title: 'Gagal mengirim klaim',
+                            message: formatErrorMessage(e),
+                          );
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isSubmitting = false);
+                          }
+                        }
+                      },
               ),
             ],
           ),
